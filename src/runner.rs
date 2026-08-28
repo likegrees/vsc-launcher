@@ -211,6 +211,21 @@ impl<'a> Planner<'a> {
         }
     }
 
+    /// Expand a field that names the program to run.
+    ///
+    /// VS Code expands an unset `${env:...}` to an empty string, which is right
+    /// inside an argument and useless as a program name: it would reach the OS
+    /// as an empty path and come back as `'' is not on your PATH`, saying
+    /// nothing about which field emptied out. Name the field and its text
+    /// instead.
+    fn expand_program(&self, raw: &str, field: &str, launch_name: &str) -> Result<String> {
+        let expanded = self.expand(raw)?;
+        if expanded.is_empty() {
+            bail!("'{launch_name}' has {field} '{raw}', which expanded to nothing");
+        }
+        Ok(expanded)
+    }
+
     fn expand_env(&self, env: &BTreeMap<String, String>) -> Result<BTreeMap<String, String>> {
         env.iter()
             .map(|(k, v)| Ok((k.clone(), self.expand(v)?)))
@@ -405,19 +420,36 @@ impl<'a> Planner<'a> {
             );
         }
 
+        // Checked before the runtime, which would otherwise hide it: a browser
+        // configuration needs VS Code's adapter to drive the browser, and that
+        // stays true when it names a `runtimeExecutable` of its own.
+        if matches!(
+            launch.launch_type.as_str(),
+            "chrome" | "msedge" | "firefox" | "pwa-chrome" | "pwa-msedge"
+        ) {
+            bail!(
+                "'{}' is a {} browser-debug configuration, which only VS Code can start",
+                launch.name,
+                launch.launch_type
+            );
+        }
+
         let cwd = self.resolve_cwd(launch.cwd.as_deref())?;
         let env = self.expand_env(&launch.env)?;
         let program = launch
             .program
             .as_deref()
-            .map(|p| self.expand(p))
+            .map(|p| self.expand_program(p, "program", &launch.name))
             .transpose()?;
         let args = self.expand_all(&launch.args)?;
         let runtime_args = self.expand_all(&launch.runtime_args)?;
 
         let (executable, mut leading) = match &launch.runtime_executable {
             // An explicit runtime replaces whatever the type would have chosen.
-            Some(runtime) => (self.expand(runtime)?, runtime_args),
+            Some(runtime) => (
+                self.expand_program(runtime, "runtimeExecutable", &launch.name)?,
+                runtime_args,
+            ),
             None => match launch.launch_type.as_str() {
                 "node" | "pwa-node" | "node-terminal" => ("node".to_string(), runtime_args),
                 "python" | "debugpy" => {
@@ -442,11 +474,6 @@ impl<'a> Planner<'a> {
                         env,
                     });
                 }
-                "chrome" | "msedge" | "firefox" | "pwa-chrome" | "pwa-msedge" => bail!(
-                    "'{}' is a {} browser-debug configuration, which only VS Code can start",
-                    launch.name,
-                    launch.launch_type
-                ),
                 other => {
                     // Unknown type but a concrete program: run it directly.
                     let program = program.clone().ok_or_else(|| {
@@ -1018,6 +1045,44 @@ mod tests {
 
         let err = planner(&workspace).plan("Web").unwrap_err();
         assert!(format!("{err}").contains("browser"), "got: {err}");
+    }
+
+    #[test]
+    fn refuses_a_browser_debug_configuration_naming_its_own_runtime() {
+        let mut workspace = workspace();
+        let mut config = launch("Web");
+        config.launch_type = "chrome".to_string();
+        // Pointing at a specific browser build must not slip past the check.
+        config.runtime_executable = Some("/Applications/Chromium.app".to_string());
+        workspace.launches.push(config);
+
+        let err = planner(&workspace).plan("Web").unwrap_err();
+        assert!(format!("{err}").contains("browser"), "got: {err}");
+    }
+
+    #[test]
+    fn refuses_a_runtime_executable_that_expands_to_nothing() {
+        let mut workspace = workspace();
+        let mut config = launch("Run");
+        config.runtime_executable = Some("${env:NOT_SET}".to_string());
+        workspace.launches.push(config);
+
+        let err = format!("{}", planner(&workspace).plan("Run").unwrap_err());
+        assert!(err.contains("runtimeExecutable"), "got: {err}");
+        assert!(err.contains("${env:NOT_SET}"), "got: {err}");
+    }
+
+    #[test]
+    fn refuses_a_program_that_expands_to_nothing() {
+        let mut workspace = workspace();
+        let mut config = launch("Run");
+        config.launch_type = "lldb".to_string();
+        config.program = Some("${env:NOT_SET}".to_string());
+        workspace.launches.push(config);
+
+        let err = format!("{}", planner(&workspace).plan("Run").unwrap_err());
+        assert!(err.contains("program"), "got: {err}");
+        assert!(err.contains("expanded to nothing"), "got: {err}");
     }
 
     #[test]
