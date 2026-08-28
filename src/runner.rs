@@ -346,6 +346,19 @@ impl<'a> Planner<'a> {
                 }
                 ("npm".to_string(), args)
             }
+            // rust-analyzer's `cargo` tasks put the subcommand in `command`, so
+            // it names an argument to cargo rather than a program of its own.
+            "cargo" => {
+                let subcommand = task
+                    .command
+                    .as_ref()
+                    .ok_or_else(|| anyhow!("cargo task '{}' has no command", task.label))?;
+                let mut args = vec![self.expand(&subcommand.value)?];
+                for arg in &task.args {
+                    args.push(self.expand(&arg.value)?);
+                }
+                ("cargo".to_string(), args)
+            }
             "shell" => {
                 let command = task
                     .command
@@ -790,6 +803,47 @@ mod tests {
         workspace.tasks.push(task);
 
         assert_eq!(only_step(&workspace, "npm: install").args, vec!["install"]);
+    }
+
+    #[test]
+    fn plans_a_cargo_task_with_the_command_as_a_subcommand() {
+        let mut workspace = workspace();
+        let mut task = task("build debug");
+        task.task_type = "cargo".to_string();
+        task.command = Some(ShellWord::plain("build"));
+        task.args = vec![ShellWord::plain("--locked")];
+        workspace.tasks.push(task);
+
+        let step = only_step(&workspace, "build debug");
+        assert_eq!(step.program, "cargo");
+        assert_eq!(step.args, vec!["build", "--locked"]);
+    }
+
+    #[test]
+    fn expands_variables_in_a_cargo_task() {
+        let mut workspace = workspace();
+        let mut task = task("build");
+        task.task_type = "cargo".to_string();
+        task.command = Some(ShellWord::plain("build"));
+        task.args = vec![ShellWord::plain("--manifest-path=${workspaceFolder}/Cargo.toml")];
+        workspace.tasks.push(task);
+
+        assert_eq!(
+            only_step(&workspace, "build").args,
+            vec!["build", "--manifest-path=/repo/Cargo.toml"]
+        );
+    }
+
+    #[test]
+    fn refuses_a_cargo_task_without_a_command() {
+        let mut workspace = workspace();
+        let mut task = task("nothing");
+        task.task_type = "cargo".to_string();
+        task.command = None;
+        workspace.tasks.push(task);
+
+        let err = format!("{}", planner(&workspace).plan("nothing").unwrap_err());
+        assert!(err.contains("no command"), "got: {err}");
     }
 
     #[test]
