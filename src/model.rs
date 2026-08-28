@@ -175,6 +175,7 @@ mod tests {
             command: Some(ShellWord::plain("cargo")),
             args: vec![ShellWord::plain("build")],
             script: None,
+            path: None,
             options: Default::default(),
             group: None,
             is_default_in_group: false,

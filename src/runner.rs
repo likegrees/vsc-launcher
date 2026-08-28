@@ -327,7 +327,10 @@ impl<'a> Planner<'a> {
     }
 
     fn task_step(&self, task: &Task) -> Result<Step> {
-        let cwd = self.resolve_cwd(task.options.cwd.as_deref())?;
+        // A detected task carries the folder it was found in as `path`, which
+        // is where its manifest lives and so where it has to run. An explicit
+        // `options.cwd` is the more specific answer and still wins.
+        let cwd = self.resolve_cwd(task.options.cwd.as_deref().or(task.path.as_deref()))?;
         let env = self.expand_env(&task.options.env)?;
 
         let (program, args) = match task.task_type.as_str() {
@@ -637,6 +640,7 @@ mod tests {
             command: Some(ShellWord::plain("echo")),
             args: vec![ShellWord::plain("hi")],
             script: None,
+            path: None,
             options: Options::default(),
             group: None,
             is_default_in_group: false,
@@ -803,6 +807,41 @@ mod tests {
         workspace.tasks.push(task);
 
         assert_eq!(only_step(&workspace, "npm: install").args, vec!["install"]);
+    }
+
+    #[test]
+    fn runs_a_detected_task_in_the_folder_it_was_found_in() {
+        let mut workspace = workspace();
+        let mut task = task("npm: dev");
+        task.task_type = "npm".to_string();
+        task.command = None;
+        task.args = Vec::new();
+        task.script = Some("dev".to_string());
+        task.path = Some("frontend".to_string());
+        workspace.tasks.push(task);
+
+        assert_eq!(
+            only_step(&workspace, "npm: dev").cwd,
+            PathBuf::from("/repo/frontend")
+        );
+    }
+
+    #[test]
+    fn an_explicit_cwd_wins_over_the_folder_of_a_detected_task() {
+        let mut workspace = workspace();
+        let mut task = task("npm: dev");
+        task.task_type = "npm".to_string();
+        task.command = None;
+        task.args = Vec::new();
+        task.script = Some("dev".to_string());
+        task.path = Some("frontend".to_string());
+        task.options.cwd = Some("${workspaceFolder}/elsewhere".to_string());
+        workspace.tasks.push(task);
+
+        assert_eq!(
+            only_step(&workspace, "npm: dev").cwd,
+            PathBuf::from("/repo/elsewhere")
+        );
     }
 
     #[test]

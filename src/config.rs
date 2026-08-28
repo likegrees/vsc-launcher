@@ -116,6 +116,10 @@ pub struct Task {
     pub args: Vec<ShellWord>,
     /// The `script` field of an `npm` task.
     pub script: Option<String>,
+    /// The subfolder a detected task belongs to, relative to the workspace
+    /// root. `npm` and the other auto-detecting providers use it to name the
+    /// directory holding the manifest the task was found in.
+    pub path: Option<String>,
     pub options: Options,
     pub group: Option<String>,
     pub is_default_in_group: bool,
@@ -268,6 +272,7 @@ impl Task {
                 .get("script")
                 .and_then(Value::as_str)
                 .map(str::to_string),
+            path: map.get("path").and_then(Value::as_str).map(str::to_string),
             options: Options::from_json(map.get("options")),
             group,
             is_default_in_group,
@@ -528,6 +533,12 @@ mod tests {
         );
         assert_eq!(tasks.len(), 1);
         assert_eq!(tasks[0].label, "test");
+    }
+
+    #[test]
+    fn reads_the_folder_of_a_detected_task() {
+        let tasks = tasks_of(r#"{"tasks": [{"type": "npm", "script": "dev", "path": "frontend"}]}"#);
+        assert_eq!(tasks[0].path.as_deref(), Some("frontend"));
     }
 
     #[test]
