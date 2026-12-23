@@ -2,6 +2,14 @@
 
 Run your VS Code launch configurations and tasks from the terminal.
 
+## Why
+
+I mainly use Emacs, and I work in a team that only uses VS Code. The team's run
+and build setup lives in `.vscode`, so I found it handy to have a tool that runs
+it without opening the editor.
+
+## What it does
+
 If a repository has a `.vscode/launch.json` or `.vscode/tasks.json`, `vscl` reads it
 and runs what it describes — no editor needed.
 
