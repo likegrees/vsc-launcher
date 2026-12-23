@@ -1,10 +1,10 @@
 [package]
-name = "vsc-luncher"
+name = "vsc-launcher"
 version = "0.1.0"
 edition = "2021"
 description = "Run VS Code launch configurations and tasks from the terminal"
 license = "MIT"
-repository = "https://github.com/likegrees/vsc-luncher"
+repository = "https://github.com/likegrees/vsc-launcher"
 
 [[bin]]
 name = "vscl"

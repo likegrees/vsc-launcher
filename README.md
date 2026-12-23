@@ -51,6 +51,16 @@ directory, so it works from anywhere inside a repository.
 The exit code is the exit code of the command that ran; cancelling the picker
 exits with 130.
 
+## Running it in repositories you don't trust
+
+`vscl` runs whatever the `.vscode` files say, including anything pulled in by
+`dependsOn` or `preLaunchTask`. It has no equivalent of VS Code's Workspace Trust
+prompt. In a repository you don't trust, look first:
+
+```bash
+vscl --dry-run build
+```
+
 ## What it supports
 
 **`tasks.json`** — `shell`, `process` and `npm` tasks; `args` with VS Code's
@@ -101,3 +111,7 @@ without a terminal or a subprocess: `jsonc` normalises VS Code's relaxed JSON,
 list and resolves names, `runner` turns an entry into commands (planning is
 separate from execution, which is what `--dry-run` prints), and `picker` is the
 list's state machine with `ui` doing only the drawing.
+
+## License
+
+MIT — see [LICENSE](LICENSE).
